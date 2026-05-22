@@ -1,0 +1,17 @@
+name: Keep Render Warm
+
+on:
+  schedule:
+    - cron: '*/14 * * * *' # Pings every 14 minutes (Render's timeout is 15 minutes)
+  workflow_dispatch: # Allows manual trigger from GitHub UI
+
+jobs:
+  ping:
+    name: Ping Render Health Check
+    runs-on: ubuntu-latest
+    steps:
+      - name: Send HTTP Request
+        run: |
+          echo "Sending ping to https://project-maia.onrender.com/health..."
+          STATUS_CODE=$(curl -s -o /dev/null -w "%{http_code}" https://project-maia.onrender.com/health)
+          echo "Server responded with HTTP status code: $STATUS_CODE"
