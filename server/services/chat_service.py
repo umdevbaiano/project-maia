@@ -1,5 +1,6 @@
 from datetime import datetime, timezone
 import logging
+import time
 import re
 from typing import Optional, AsyncGenerator
 from bson import ObjectId
@@ -107,6 +108,44 @@ async def _get_case_context(db: AsyncIOMotorDatabase, caso_id: str, workspace_id
         logger.warning("Error building case context: %s", e)
         return ""
 
+def _is_greeting(message: str) -> bool:
+    """Check if the message is a simple greeting or smalltalk to short-circuit RAG retrieval."""
+    msg = message.strip().lower()
+    
+    # Ignore empty or punctuation-only messages
+    if not msg or re.match(r'^[\s?!.,;:\-_]+$', msg):
+        return True
+        
+    # Remove common punctuation for greeting classification (e.g. "olá, tudo bem?" -> "olá tudo bem")
+    msg_clean = re.sub(r'[,;.!\-_?]', ' ', msg)
+    msg_clean = re.sub(r'\s+', ' ', msg_clean).strip()
+    
+    # If the normalized message is longer than 60 characters, it is likely not a simple greeting/small talk
+    if len(msg_clean) > 60:
+        return False
+        
+    # Common conversational / greeting patterns in Portuguese & English
+    greetings_patterns = [
+        r'^(oi|ol[aá]|bom\s+dia|boa\s+tarde|boa\s+noite)$',
+        r'^(como\s+vai|tudo\s+bem|tudo\s+bom|e\s+a[ií])$',
+        r'^(est[aá]\s+tudo\s+bem\s+por\s+a[ií])$',
+        r'^(ol[aá]\s+como\s+vai)$',
+        r'^(oi\s+tudo\s+bem)$',
+        r'^(quem\s+[eé]\s+voc?[eê])$',
+        r'^(o\s+que\s+voc?[eê]\s+faz)$',
+        r'^(ajuda)$',
+        r'^help$',
+        r'^hello$',
+        r'^hi$'
+    ]
+    
+    # Check if the message matches any of the patterns
+    for pattern in greetings_patterns:
+        if re.search(pattern, msg_clean):
+            return True
+            
+    return False
+
 async def _prepare_chat_context(
     db: AsyncIOMotorDatabase,
     message: str,
@@ -114,6 +153,7 @@ async def _prepare_chat_context(
     user_id: str,
     caso_id: Optional[str] = None,
 ):
+    start_time = time.perf_counter()
     collection = db[COLLECTION_NAME]
 
     user_message = {
@@ -135,19 +175,35 @@ async def _prepare_chat_context(
         content = decrypt_field(doc["content"]) if doc.get("content") else ""
         context.append({"role": doc["role"], "content": content})
     context.reverse()
+    
+    db_history_time = time.perf_counter() - start_time
 
+    case_context_start = time.perf_counter()
     case_context_str = await _get_case_context(db, caso_id, workspace_id) if caso_id else ""
+    case_context_time = time.perf_counter() - case_context_start
 
     rag_chunks, legal_chunks = [], []
-    try:
-        search_query = f"{case_context_str[:200]} {message}" if case_context_str else message
-        result = await rag.retrieve_hybrid(workspace_id, search_query)
-        rag_chunks = result.get("workspace", [])
-        legal_chunks = result.get("legal", [])
-    except Exception as e:
-        logger.warning("RAG retrieval failed: %s", e)
+    rag_start = time.perf_counter()
+    is_greeting_msg = _is_greeting(message)
+    if is_greeting_msg:
+        logger.info("Message classified as greeting/smalltalk. Bypassing RAG retrieval to minimize latency.")
+    else:
+        try:
+            search_query = f"{case_context_str[:200]} {message}" if case_context_str else message
+            result = await rag.retrieve_hybrid(workspace_id, search_query)
+            rag_chunks = result.get("workspace", [])
+            legal_chunks = result.get("legal", [])
+        except Exception as e:
+            logger.warning("RAG retrieval failed: %s", e)
+    rag_time = time.perf_counter() - rag_start
 
     full_prompt = f"{case_context_str}\n{message}" if case_context_str else message
+    
+    total_prep_time = time.perf_counter() - start_time
+    logger.info(
+        "[_prepare_chat_context] Bypassed RAG: %s | DB History: %.2fms | Case Context: %.2fms | RAG retrieval: %.2fms | Total prep: %.2fms",
+        is_greeting_msg, db_history_time * 1000, case_context_time * 1000, rag_time * 1000, total_prep_time * 1000
+    )
     return collection, context, full_prompt, rag_chunks, legal_chunks
 
 async def send_message(
@@ -187,6 +243,7 @@ async def send_message_stream(
     user_id: str,
     caso_id: Optional[str] = None,
 ) -> AsyncGenerator[str, None]:
+    start_total = time.perf_counter()
     collection, context, full_prompt, rag_chunks, legal_chunks = await _prepare_chat_context(
         db, message, workspace_id, user_id, caso_id
     )
@@ -196,16 +253,27 @@ async def send_message_stream(
         await record_ai_telemetry(db, workspace_id, in_t, out_t, route="chat_stream")
 
     full_reply = ""
+    chunk_count = 0
+    first_chunk_time = None
+    stream_start = time.perf_counter()
+    
     async for chunk in ai_provider.generate_stream(
         full_prompt, context, rag_context=rag_chunks, legal_context=legal_chunks, usage_callback=usage_cb
     ):
+        if first_chunk_time is None:
+            first_chunk_time = time.perf_counter() - stream_start
         full_reply += chunk
+        chunk_count += 1
         yield chunk
 
+    stream_duration = time.perf_counter() - stream_start
+    save_tag_start = time.perf_counter()
     full_reply, success_msg = await _process_maia_save_tag(full_reply, db, workspace_id, user_id, caso_id)
     if success_msg:
         yield success_msg
+    save_tag_time = time.perf_counter() - save_tag_start
 
+    db_save_start = time.perf_counter()
     ai_message = {
         "role": "ai",
         "content": encrypt_field(full_reply),
@@ -216,6 +284,13 @@ async def send_message_stream(
     if caso_id:
         ai_message["caso_id"] = caso_id
     await collection.insert_one(ai_message)
+    db_save_time = time.perf_counter() - db_save_start
+
+    total_duration = time.perf_counter() - start_total
+    logger.info(
+        "[send_message_stream] First chunk: %.2fms | Stream total: %.2fms (%d chunks) | Save tag processing: %.2fms | DB Save: %.2fms | Total request time: %.2fms",
+        (first_chunk_time or 0.0) * 1000, stream_duration * 1000, chunk_count, save_tag_time * 1000, db_save_time * 1000, total_duration * 1000
+    )
 
 async def clear_chat_history(
     db: AsyncIOMotorDatabase,
