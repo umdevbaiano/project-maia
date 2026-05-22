@@ -9,7 +9,10 @@ async def _init_indexes(db: AsyncIOMotorDatabase) -> None:
     for col in collections:
         try:
             await db[col].create_index("workspace_id")
-            await db[col].create_index([("workspace_id", 1), ("created_at", -1)])
+            if col == "chat_messages":
+                await db[col].create_index([("workspace_id", 1), ("caso_id", 1), ("timestamp", -1)])
+            else:
+                await db[col].create_index([("workspace_id", 1), ("created_at", -1)])
         except Exception as e:
             print(f"⚠️ Index error ({col}): {e}")
 
