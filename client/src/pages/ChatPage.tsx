@@ -464,13 +464,6 @@ const ChatPage: React.FC = () => {
             </div>
           </div>
           <div className="flex items-center gap-2">
-            {/* Document counter badge */}
-            {completedDocs.length > 0 && (
-              <span className="hidden sm:inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-blue-50 dark:bg-blue-900/20 border border-blue-200 dark:border-blue-800 text-blue-600 dark:text-blue-400 text-xs font-bold">
-                <FileText className="w-3 h-3" />
-                {completedDocs.length} doc{completedDocs.length !== 1 ? 's' : ''} na base
-              </span>
-            )}
             <span className="hidden sm:inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-emerald-50 dark:bg-emerald-900/20 border border-emerald-200 dark:border-emerald-800 text-emerald-600 dark:text-emerald-400 text-xs font-bold">
               <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse" />
               RAG Ativo
@@ -502,7 +495,7 @@ const ChatPage: React.FC = () => {
                   Olá! Eu sou a Maia ⚖️
                 </h2>
                 <p className="text-sm text-gray-600 dark:text-zinc-400 leading-relaxed mb-4 font-light">
-                  Sua assistente jurídica com base em <strong>legislação real</strong> — CLT, Código Penal, CPC, Constituição Federal e mais 10 leis federais indexadas. Pode me perguntar qualquer coisa ou enviar um documento para análise.
+                  Sua co-piloto jurídica de elite desenvolvida pela Vetta Hub. Realize consultas doutrinárias de alta fidelidade com proteção anti-alucinação, elabore peças e submeta documentos para análises de conformidade instantâneas.
                 </p>
 
                 {/* Upload CTA */}
