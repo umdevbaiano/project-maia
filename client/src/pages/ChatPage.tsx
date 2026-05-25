@@ -12,7 +12,7 @@ interface UploadedDoc {
   id: string;
   filename: string;
   chunk_count: number;
-  status: 'uploading' | 'completed' | 'error';
+  status: 'uploading' | 'completed' | 'error' | 'processing' | 'failed';
   message?: string;
 }
 
@@ -83,6 +83,17 @@ const ChatPage: React.FC = () => {
     scrollToBottom();
   }, [messages]);
 
+  useEffect(() => {
+    const hasProcessing = uploadedDocs.some(d => d.status === 'processing' || d.status === 'uploading');
+    if (!hasProcessing) return;
+
+    const interval = setInterval(() => {
+      loadDocuments();
+    }, 2000);
+
+    return () => clearInterval(interval);
+  }, [uploadedDocs]);
+
   const scrollToBottom = () => {
     messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' });
   };
@@ -114,7 +125,7 @@ const ChatPage: React.FC = () => {
             id: d.id,
             filename: d.filename,
             chunk_count: d.chunk_count,
-            status: 'completed' as const,
+            status: d.status || 'completed',
           }))
         );
       }
@@ -449,6 +460,7 @@ const ChatPage: React.FC = () => {
   };
 
   const completedDocs = uploadedDocs.filter((d) => d.status === 'completed');
+  const activeDocs = uploadedDocs.filter((d) => d.status === 'completed' || d.status === 'processing');
 
   return (
     <div
@@ -821,25 +833,33 @@ const ChatPage: React.FC = () => {
 
             {/* Document List */}
             <div className="flex-1 overflow-y-auto pr-1 space-y-3">
-              <h4 className="text-xs font-black uppercase text-gray-400 dark:text-zinc-500 tracking-wider mb-2">Documentos Ativos na Base ({completedDocs.length})</h4>
-              {completedDocs.length === 0 ? (
+              <h4 className="text-xs font-black uppercase text-gray-400 dark:text-zinc-500 tracking-wider mb-2">Documentos Ativos na Base ({activeDocs.length})</h4>
+              {activeDocs.length === 0 ? (
                 <div className="text-center py-12 bg-gray-50 dark:bg-zinc-950/20 border border-gray-100 dark:border-zinc-800/50 rounded-2xl">
                   <p className="text-sm text-gray-400 dark:text-zinc-500 font-light">Nenhum documento na base RAG.</p>
                   <p className="text-xs text-gray-500/60 mt-1">Faça upload de arquivos acima para alimentar a memória da Maia.</p>
                 </div>
               ) : (
-                completedDocs.map((doc) => (
+                activeDocs.map((doc) => (
                   <div 
                     key={doc.id}
                     className="p-3 bg-gray-50 dark:bg-zinc-950/30 border border-gray-150 dark:border-zinc-800/80 rounded-xl flex items-center justify-between hover:border-gray-300 dark:hover:border-zinc-700 transition-all group"
                   >
                     <div className="flex items-center gap-3 overflow-hidden">
-                      <div className="bg-blue-500/10 p-2 rounded-lg text-blue-500 font-bold text-lg">
-                        📄
+                      <div className="bg-blue-500/10 p-2 rounded-lg text-blue-500 font-bold text-lg flex items-center justify-center">
+                        {doc.status === 'processing' || doc.status === 'uploading' ? (
+                          <Loader2 className="w-5 h-5 animate-spin text-blue-500" />
+                        ) : (
+                          '📄'
+                        )}
                       </div>
                       <div className="overflow-hidden">
                         <p className="text-xs font-semibold text-gray-900 dark:text-white truncate">{doc.filename}</p>
-                        <p className="text-[10px] text-gray-500 dark:text-zinc-500 mt-0.5">{doc.chunk_count} chunks indexados</p>
+                        {doc.status === 'processing' || doc.status === 'uploading' ? (
+                          <p className="text-[10px] text-blue-500 dark:text-blue-400 mt-0.5 animate-pulse">Indexando blocos...</p>
+                        ) : (
+                          <p className="text-[10px] text-gray-500 dark:text-zinc-500 mt-0.5">{doc.chunk_count} chunks indexados</p>
+                        )}
                       </div>
                     </div>
                     <button 
