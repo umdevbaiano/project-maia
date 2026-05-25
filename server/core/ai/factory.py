@@ -4,6 +4,7 @@ Single point of configuration for swapping AI providers (RNF-09).
 """
 from core.ai.base import AIProvider
 from core.ai.gemini_provider import GeminiProvider
+from core.ai.preset_provider import PresetProvider
 from core.ai.fallback import ResilientLLM
 from config import get_settings
 
@@ -11,6 +12,7 @@ from config import get_settings
 # Registry of available providers
 _PROVIDERS: dict[str, type] = {
     "gemini": GeminiProvider,
+    "preset": PresetProvider,
 }
 
 # Singleton instance cache
@@ -33,6 +35,12 @@ def get_ai_provider() -> AIProvider:
         return _instance
 
     settings = get_settings()
+    
+    # Check if Contingency Preset Mode is active
+    if getattr(settings, "USE_PRESET_ANSWERS", False):
+        _instance = PresetProvider()
+        print("🚨 CONTINGENCY MODE ACTIVE: Running Maia with Preset Answers (Plano B)")
+        return _instance
     
     # 1. Initialize Primary Provider (Gemini)
     primary = GeminiProvider(api_key=settings.GEMINI_API_KEY)

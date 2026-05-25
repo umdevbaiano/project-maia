@@ -190,7 +190,11 @@ class GeminiProvider(AIProvider):
                         yield chunk.text
                     else:
                         buffer += chunk.text
-                        if "</verificacao>" in buffer:
+                        # Se já temos texto suficiente e ele não começa com a tag, libera o stream imediatamente
+                        if len(buffer.strip()) >= 14 and not buffer.strip().startswith("<verificacao>"):
+                            yield_allowed = True
+                            yield buffer
+                        elif "</verificacao>" in buffer:
                             yield_allowed = True
                             # Limpa a tag final e inicia o yield real
                             after_tag = buffer.split("</verificacao>")[-1]
@@ -202,6 +206,25 @@ class GeminiProvider(AIProvider):
                         elif len(buffer) > 1000 and "<verificacao>" not in buffer:
                             yield_allowed = True
                             yield buffer
+
+            # Varredura final: se encerrou sem liberar a transmissão (buffer menor de 1000 c/ tag unclosed ou sem tag)
+            if not yield_allowed:
+                import re
+                cleaned_buffer = buffer
+                if "</verificacao>" in cleaned_buffer:
+                    cleaned_buffer = cleaned_buffer.split("</verificacao>")[-1].lstrip()
+                elif "<verificacao>" in cleaned_buffer:
+                    # Remove a tag e o pensamento interno incompleto se possível, ou apenas a tag
+                    cleaned_buffer = re.sub(r'<verificacao>.*?</verificacao>', '', cleaned_buffer, flags=re.DOTALL)
+                    cleaned_buffer = re.sub(r'<verificacao>.*', '', cleaned_buffer, flags=re.DOTALL)
+                    cleaned_buffer = cleaned_buffer.strip()
+                    if not cleaned_buffer: # se removeu tudo, devolve o buffer sem a tag inicial
+                        cleaned_buffer = buffer.replace("<verificacao>", "").strip()
+                
+                cleaned_buffer = cleaned_buffer.strip()
+                if cleaned_buffer:
+                    yield_allowed = True
+                    yield cleaned_buffer
 
             # 💰 Telemetry Intercept for Stream (Final check if usage is appended)
             usage_cb = kwargs.get("usage_callback")
