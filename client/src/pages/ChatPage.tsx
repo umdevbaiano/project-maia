@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useRef, useCallback } from 'react';
-import { Send, Loader2, Trash2, Scale, Upload, FileText, CheckCircle2, XCircle, Paperclip, X, Sparkles, FileUp, Database } from 'lucide-react';
+import { Send, Loader2, Trash2, Scale, Upload, FileText, Paperclip, X, Sparkles, FileUp, Database } from 'lucide-react';
 import { Link } from 'react-router-dom';
 import { chatApi } from '../utils/api';
 import type { ChatMessage } from '../types/chat';
