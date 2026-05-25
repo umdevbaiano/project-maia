@@ -172,6 +172,22 @@ const ChatPage: React.FC = () => {
     }
   };
 
+  const handleMultipleUploadsAndIndex = async (files: FileList | File[]) => {
+    const allowedExts = ['pdf', 'txt', 'docx'];
+    const validFiles = Array.from(files).filter((f) => {
+      const ext = f.name.split('.').pop()?.toLowerCase() || '';
+      return allowedExts.includes(ext);
+    });
+
+    if (validFiles.length === 0) return;
+
+    setIsUploadingToRag(true);
+    for (const file of validFiles) {
+      await handleUploadAndIndex(file);
+    }
+    setIsUploadingToRag(false);
+  };
+
   const analyzeDocumentWithInstruction = async (file: File, instruction: string) => {
     setIsLoading(true);
     setPendingFile(null);
@@ -751,12 +767,11 @@ const ChatPage: React.FC = () => {
               ref={ragFileInputRef}
               type="file"
               accept=".pdf,.txt,.docx"
+              multiple
               className="hidden"
               onChange={async (e) => {
-                if (e.target.files?.[0]) {
-                  setIsUploadingToRag(true);
-                  await handleUploadAndIndex(e.target.files[0]);
-                  setIsUploadingToRag(false);
+                if (e.target.files?.length) {
+                  await handleMultipleUploadsAndIndex(e.target.files);
                   e.target.value = '';
                 }
               }}
@@ -779,10 +794,8 @@ const ChatPage: React.FC = () => {
                 e.preventDefault();
                 e.stopPropagation();
                 setIsRagDragging(false);
-                if (e.dataTransfer.files?.[0]) {
-                  setIsUploadingToRag(true);
-                  await handleUploadAndIndex(e.dataTransfer.files[0]);
-                  setIsUploadingToRag(false);
+                if (e.dataTransfer.files?.length) {
+                  await handleMultipleUploadsAndIndex(e.dataTransfer.files);
                 }
               }}
               className={`border-2 border-dashed rounded-2xl p-6 text-center cursor-pointer transition-all mb-6 group ${
