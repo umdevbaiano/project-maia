@@ -46,7 +46,7 @@ class Settings(BaseSettings):
     OAB_DEMO_MODE: bool = True
 
     # Preset Contingency Mode — last resort fallback for live presentation
-    USE_PRESET_ANSWERS: bool = False
+    USE_PRESET_ANSWERS: bool = True
 
     # Email Notifications
     SMTP_HOST: str = "smtp.gmail.com"
