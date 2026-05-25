@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useRef, useCallback } from 'react';
-import { Send, Loader2, Trash2, Scale, Upload, FileText, CheckCircle2, XCircle, Paperclip, X, Sparkles } from 'lucide-react';
+import { Send, Loader2, Trash2, Scale, Upload, FileText, CheckCircle2, XCircle, Paperclip, X, Sparkles, FileUp, Database } from 'lucide-react';
 import { Link } from 'react-router-dom';
 import { chatApi } from '../utils/api';
 import type { ChatMessage } from '../types/chat';
@@ -68,6 +68,10 @@ const ChatPage: React.FC = () => {
   const [pendingFile, setPendingFile] = useState<File | null>(null);
   const messagesEndRef = useRef<HTMLDivElement>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
+  const [isRagPanelOpen, setIsRagPanelOpen] = useState(false);
+  const [isUploadingToRag, setIsUploadingToRag] = useState(false);
+  const [isRagDragging, setIsRagDragging] = useState(false);
+  const ragFileInputRef = useRef<HTMLInputElement>(null);
   useTheme();
 
   useEffect(() => {
@@ -314,6 +318,26 @@ const ChatPage: React.FC = () => {
     }
   };
 
+  const handleDeleteDocument = async (id: string) => {
+    if (!window.confirm('Tem certeza que deseja remover este documento da base de conhecimento da Maia? Isso apagará seus embeddings RAG.')) return;
+    try {
+      const apiUrl = import.meta.env.VITE_API_URL || 'http://localhost:8000';
+      const token = localStorage.getItem('maia_token');
+      const res = await fetch(`${apiUrl}/documents/${id}`, {
+        method: 'DELETE',
+        headers: token ? { Authorization: `Bearer ${token}` } : {},
+      });
+      if (res.ok) {
+        setUploadedDocs((prev) => prev.filter((d) => d.id !== id));
+      } else {
+        alert('Falha ao excluir o documento da base.');
+      }
+    } catch (err) {
+      console.error(err);
+      alert('Erro de conexão ao excluir o documento.');
+    }
+  };
+
 
 
   const sendMessage = async (messageText: string) => {
@@ -464,10 +488,14 @@ const ChatPage: React.FC = () => {
             </div>
           </div>
           <div className="flex items-center gap-2">
-            <span className="hidden sm:inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-emerald-50 dark:bg-emerald-900/20 border border-emerald-200 dark:border-emerald-800 text-emerald-600 dark:text-emerald-400 text-xs font-bold">
+            <button
+              onClick={() => setIsRagPanelOpen(true)}
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-emerald-50 hover:bg-emerald-100 dark:bg-emerald-950/30 dark:hover:bg-emerald-900/30 border border-emerald-200 dark:border-emerald-800 text-emerald-600 dark:text-emerald-400 text-xs font-bold transition-all shadow-sm"
+              title="Gerenciar Base de Conhecimento RAG"
+            >
               <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse" />
-              RAG Ativo
-            </span>
+              Base RAG
+            </button>
             <button
               onClick={handleClearHistory}
               className="flex items-center gap-2 px-4 py-2 bg-gray-100 hover:bg-gray-200 dark:bg-zinc-800 dark:hover:bg-zinc-700 text-gray-700 hover:text-gray-900 dark:text-zinc-300 dark:hover:text-white rounded-lg transition-colors"
@@ -582,41 +610,6 @@ const ChatPage: React.FC = () => {
         </div>
       </div>
 
-      {/* Uploaded Documents Bar */}
-      {uploadedDocs.length > 0 && (
-        <div className="border-t border-gray-200 dark:border-zinc-800 bg-white/50 dark:bg-zinc-900/50 backdrop-blur-sm">
-          <div className="max-w-3xl mx-auto px-6 py-2">
-            <div className="flex items-center gap-2 overflow-x-auto scrollbar-hide">
-              <span className="text-[10px] font-bold uppercase text-gray-400 dark:text-zinc-500 tracking-wider whitespace-nowrap">Base RAG:</span>
-              {uploadedDocs.map((doc) => (
-                <span
-                  key={doc.id}
-                  className={`inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-medium whitespace-nowrap transition-colors ${
-                    doc.status === 'completed'
-                      ? 'bg-emerald-50 dark:bg-emerald-900/20 text-emerald-700 dark:text-emerald-400 border border-emerald-200 dark:border-emerald-800'
-                      : doc.status === 'uploading'
-                      ? 'bg-blue-50 dark:bg-blue-900/20 text-blue-700 dark:text-blue-400 border border-blue-200 dark:border-blue-800'
-                      : 'bg-red-50 dark:bg-red-900/20 text-red-700 dark:text-red-400 border border-red-200 dark:border-red-800'
-                  }`}
-                >
-                  {doc.status === 'completed' ? (
-                    <CheckCircle2 className="w-3 h-3" />
-                  ) : doc.status === 'uploading' ? (
-                    <Loader2 className="w-3 h-3 animate-spin" />
-                  ) : (
-                    <XCircle className="w-3 h-3" />
-                  )}
-                  {doc.filename.length > 25 ? doc.filename.slice(0, 22) + '...' : doc.filename}
-                  {doc.status === 'completed' && doc.chunk_count > 0 && (
-                    <span className="text-[10px] opacity-60">({doc.chunk_count})</span>
-                  )}
-                </span>
-              ))}
-            </div>
-          </div>
-        </div>
-      )}
-
       {/* Input Area - Floating Command Bar */}
       <div className="pb-8">
         <div className="max-w-3xl mx-auto px-6">
@@ -727,6 +720,138 @@ const ChatPage: React.FC = () => {
           </div>
         </div>
       </div>
+
+      {/* RAG Drawer */}
+      {isRagPanelOpen && (
+        <div className="fixed inset-0 z-50 flex justify-end">
+          {/* Backdrop */}
+          <div 
+            className="absolute inset-0 bg-black/60 backdrop-blur-sm transition-opacity"
+            onClick={() => setIsRagPanelOpen(false)}
+          />
+          
+          {/* Drawer Content */}
+          <div className="relative w-full max-w-md h-full bg-white dark:bg-zinc-900 border-l border-gray-200 dark:border-zinc-800 shadow-2xl flex flex-col p-6 overflow-hidden animate-slide-in">
+            {/* Header */}
+            <div className="flex items-center justify-between pb-4 border-b border-gray-100 dark:border-zinc-800 mb-6">
+              <h3 className="text-lg font-bold text-gray-900 dark:text-white flex items-center gap-2">
+                <Database className="w-5 h-5 text-blue-500" />
+                Base de Conhecimento RAG
+              </h3>
+              <button 
+                onClick={() => setIsRagPanelOpen(false)}
+                className="p-1 hover:bg-gray-100 dark:hover:bg-zinc-800 text-gray-400 hover:text-gray-950 dark:hover:text-white rounded-lg transition-colors"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+
+            {/* Hidden Input for Drawer */}
+            <input 
+              ref={ragFileInputRef}
+              type="file"
+              accept=".pdf,.txt,.docx"
+              className="hidden"
+              onChange={async (e) => {
+                if (e.target.files?.[0]) {
+                  setIsUploadingToRag(true);
+                  await handleUploadAndIndex(e.target.files[0]);
+                  setIsUploadingToRag(false);
+                  e.target.value = '';
+                }
+              }}
+            />
+
+            {/* Upload Zone */}
+            <div 
+              onClick={() => ragFileInputRef.current?.click()}
+              onDragOver={(e) => {
+                e.preventDefault();
+                e.stopPropagation();
+                setIsRagDragging(true);
+              }}
+              onDragLeave={(e) => {
+                e.preventDefault();
+                e.stopPropagation();
+                setIsRagDragging(false);
+              }}
+              onDrop={async (e) => {
+                e.preventDefault();
+                e.stopPropagation();
+                setIsRagDragging(false);
+                if (e.dataTransfer.files?.[0]) {
+                  setIsUploadingToRag(true);
+                  await handleUploadAndIndex(e.dataTransfer.files[0]);
+                  setIsUploadingToRag(false);
+                }
+              }}
+              className={`border-2 border-dashed rounded-2xl p-6 text-center cursor-pointer transition-all mb-6 group ${
+                isRagDragging
+                  ? 'border-blue-500 bg-blue-500/5 dark:bg-blue-500/10'
+                  : 'border-gray-300 dark:border-zinc-800 hover:border-blue-500 dark:hover:border-zinc-700 bg-gray-50 dark:bg-zinc-950/40 hover:bg-blue-500/5'
+              }`}
+            >
+              {isUploadingToRag ? (
+                <div className="flex flex-col items-center gap-2 py-4">
+                  <Loader2 className="w-8 h-8 animate-spin text-blue-500" />
+                  <p className="text-sm font-semibold text-gray-800 dark:text-zinc-200">Processando e Indexando...</p>
+                  <p className="text-xs text-gray-500">Extraindo textos e gerando embeddings no ChromaDB...</p>
+                </div>
+              ) : (
+                <div className="flex flex-col items-center gap-2 py-4">
+                  <FileUp className={`w-8 h-8 text-gray-400 dark:text-zinc-500 group-hover:scale-110 transition-transform ${isRagDragging ? 'text-blue-500 dark:text-blue-400 scale-110' : ''}`} />
+                  <p className="text-sm font-semibold text-gray-800 dark:text-zinc-200">Alimente o RAG da Maia</p>
+                  <p className="text-xs text-gray-500">Clique ou arraste PDF, TXT ou DOCX (Max 10MB)</p>
+                </div>
+              )}
+            </div>
+
+            {/* Document List */}
+            <div className="flex-1 overflow-y-auto pr-1 space-y-3">
+              <h4 className="text-xs font-black uppercase text-gray-400 dark:text-zinc-500 tracking-wider mb-2">Documentos Ativos na Base ({completedDocs.length})</h4>
+              {completedDocs.length === 0 ? (
+                <div className="text-center py-12 bg-gray-50 dark:bg-zinc-950/20 border border-gray-100 dark:border-zinc-800/50 rounded-2xl">
+                  <p className="text-sm text-gray-400 dark:text-zinc-500 font-light">Nenhum documento na base RAG.</p>
+                  <p className="text-xs text-gray-500/60 mt-1">Faça upload de arquivos acima para alimentar a memória da Maia.</p>
+                </div>
+              ) : (
+                completedDocs.map((doc) => (
+                  <div 
+                    key={doc.id}
+                    className="p-3 bg-gray-50 dark:bg-zinc-950/30 border border-gray-150 dark:border-zinc-800/80 rounded-xl flex items-center justify-between hover:border-gray-300 dark:hover:border-zinc-700 transition-all group"
+                  >
+                    <div className="flex items-center gap-3 overflow-hidden">
+                      <div className="bg-blue-500/10 p-2 rounded-lg text-blue-500 font-bold text-lg">
+                        📄
+                      </div>
+                      <div className="overflow-hidden">
+                        <p className="text-xs font-semibold text-gray-900 dark:text-white truncate">{doc.filename}</p>
+                        <p className="text-[10px] text-gray-500 dark:text-zinc-500 mt-0.5">{doc.chunk_count} chunks indexados</p>
+                      </div>
+                    </div>
+                    <button 
+                      onClick={() => handleDeleteDocument(doc.id)}
+                      className="p-1.5 hover:bg-red-500/10 text-gray-400 hover:text-red-500 rounded-lg transition-colors flex-shrink-0"
+                      title="Excluir da Base RAG"
+                    >
+                      <Trash2 className="w-4 h-4" />
+                    </button>
+                  </div>
+                ))
+              )}
+            </div>
+          </div>
+          <style>{`
+            @keyframes slideIn {
+              from { transform: translateX(100%); }
+              to { transform: translateX(0); }
+            }
+            .animate-slide-in {
+              animation: slideIn 0.3s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+            }
+          `}</style>
+        </div>
+      )}
     </div>
   );
 };
