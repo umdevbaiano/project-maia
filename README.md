@@ -1,80 +1,129 @@
 <div align="center">
-  <img src="./client/public/maia-avatar.png" alt="Maia Logo" width="120" />
-  <h1>Plataforma Maia • Projeto Themis</h1>
-  <p><strong>A Inteligência Artificial Definitiva para a Advocacia de Alta Performance.</strong></p>
+  <img src="./client/public/maia-avatar.png" alt="Maia" width="110" />
+  <h1>Maia · Project Themis</h1>
+  <p><strong>An AI workspace for law firms: chat grounded in your own documents, legal research, case and deadline management, and document generation.</strong></p>
 
-  <p>
-    <a href="#arquitetura"><img alt="Arquitetura" src="https://img.shields.io/badge/Architecture-FastAPI%20%2B%20React-blue?style=for-the-badge" /></a>
-    <a href="#segurança"><img alt="Segurança" src="https://img.shields.io/badge/Security-LGPD%20%2B%20DLP-green?style=for-the-badge" /></a>
-    <a href="#ia"><img alt="IA" src="https://img.shields.io/badge/Agentes-RAG%20%2B%20RPA-orange?style=for-the-badge" /></a>
-  </p>
+  <img src="https://img.shields.io/badge/FastAPI-009688?style=for-the-badge&logo=fastapi&logoColor=white" />
+  <img src="https://img.shields.io/badge/React_18-20232A?style=for-the-badge&logo=react&logoColor=61DAFB" />
+  <img src="https://img.shields.io/badge/MongoDB-4EA94B?style=for-the-badge&logo=mongodb&logoColor=white" />
+  <img src="https://img.shields.io/badge/ChromaDB-RAG-FF6F00?style=for-the-badge" />
+  <img src="https://img.shields.io/badge/Gemini-8E75B2?style=for-the-badge&logo=googlegemini&logoColor=white" />
+  <img src="https://img.shields.io/badge/Rust-000000?style=for-the-badge&logo=rust&logoColor=white" />
+  <img src="https://img.shields.io/badge/Docker-2496ED?style=for-the-badge&logo=docker&logoColor=white" />
 </div>
 
 ---
 
-## 🏛️ Sobre o Projeto
+## The problem it solves
 
-A **Plataforma Maia** (núcleo do *Projeto Themis*) não é apenas um "assistente textual". Trata-se de uma infraestrutura assíncrona, robusta e modular projetada para erradicar o trabalho cognitivo repetitivo (processamento de provas, identificação de prazos e preenchimento de portais judiciários).
+Generic chatbots invent case law. Lawyers need answers that point back to the documents and statutes they actually rely on, plus the boring parts of practice (deadlines, clients, cases, drafts) in one place. Maia is an MVP that tackles both:
 
-O sistema inova ao abandonar a dependência cega a modelos genéricos que sofrem de "alucinações judiciais". Ele força os modelos de Inteligência Artificial através de **Grounding Estrito (RAG Híbrido)**, forçando a máquina a ler centenas de páginas de PDFs locais e gerar teses amarradas umbilicalmente ao livro de provas reais inseridas pela equipe.
+- **Grounded answers:** the assistant retrieves passages from the firm's own PDFs and from a legal knowledge base before answering, instead of relying on the model's memory.
+- **Practice management:** cases, clients, deadlines, legal drafts, team and audit trail in the same app.
+- **Data protection first:** sensitive fields are encrypted at rest and a DLP proxy (experimental) masks personal data before it leaves the network.
 
----
+## Highlights
 
-## 🚀 Principais Features
+- **Hybrid RAG (dense + BM25 with Reciprocal Rank Fusion):** `server/core/rag/pipeline.py` combines ChromaDB semantic search with BM25 keyword search and merges the rankings with RRF, both for workspace documents and for the global legal base. Legal texts are chunked by structure (articles), not just by size.
+- **Local embeddings, zero API cost:** `paraphrase-multilingual-MiniLM-L12-v2` via `sentence-transformers`.
+- **Resilient LLM layer:** a provider factory plus a `ResilientLLM` wrapper that falls back across providers, streaming support, and a preset-answers provider as a last-resort contingency for live demos.
+- **Legal data sources:** scrapers for Brazilian federal legislation, a DataJud client and a jurisprudence search module, with a background updater.
+- **Documents out:** DOCX and PDF generation for drafts (`python-docx`, WeasyPrint).
+- **Security:** JWT auth with bcrypt, AES-GCM field encryption, Redis-backed rate limiting, audit log.
+- **RPA (experimental):** a Playwright engine with page objects for the PJe court portal.
+- **E-signature:** pluggable providers (Clicksign and a mock).
+- **Vetta Shield DLP proxy (experimental):** a Rust (hyper/tokio) HTTP proxy that masks CPF numbers, with a Python OCR sidecar stub for files.
+- **Desktop build:** Tauri wrapper for the React client and a Rust launcher.
+- **Tests:** pytest suites for auth, RAG, regex and telemetry, plus stress tests (memory, RAG precision, RPA boundaries); Vitest on the client.
 
-*   ⚖️ **Chat com Grounding (RAG)**: Você conversa diretamente com seus documentos jurídicos (em PDFs). O Motor de IA só retorna teses fundadas nas jurisprudências inseridas na sua base privada.
-*   🤖 **RPA (Robotic Process Automation)**: Integração para protocolo e assinatura automática em portais como e-SAJ e PJe usando tecnologia Playwright.
-*   🛡️ **Vetta DLP (Data Loss Prevention)**: A arquitetura possui um sidecar que "vê e cega" CPFs e dados sigilosos num milissegundo, preservando o sigilo corporativo cliente-advogado a nível **ISO 27001**.
-*   ⏱️ **Dashboard Inteligente e CRM**: Gerenciamento integrado a Tribunais para levantamento automático de Comarcas, Polos Processuais e Alertas Preditivos de Prescrição.
-*   💅 **SaaS Premium UI**: Construída em **React Vite e Tailwind V4**, entregando modo noturno imersivo de altíssimo contraste via filosofia de Design *Glassmorphism*.
+> **Demo mode:** by default `OAB_DEMO_MODE=True`, which exposes only health, chat and documents (the AI core). Set it to `False` to enable the full platform (auth, cases, clients, deadlines, drafts, dashboard, audit, workspaces, templates, websockets).
 
----
+## Architecture
 
-## 🏗️ Arquitetura Tecnológica
+```mermaid
+flowchart LR
+    U((Lawyer)) --> FE[React 18 + Vite + Tailwind<br/>web or Tauri desktop]
+    FE -->|REST / WebSocket| API[FastAPI backend]
+    API --> DB[(MongoDB<br/>Motor async)]
+    API --> RAG[Hybrid RAG<br/>dense + BM25 + RRF]
+    RAG --> VEC[(ChromaDB)]
+    RAG --> EMB[Local embeddings<br/>MiniLM multilingual]
+    API --> LLM[ResilientLLM<br/>Gemini + fallbacks]
+    API --> LEGAL[Legal sources<br/>legislation · DataJud · jurisprudence]
+    API --> DOCS[DOCX / PDF generator]
+    API --> SIGN[E-signature<br/>Clicksign / mock]
+    API --> RPA[Playwright RPA<br/>PJe - experimental]
+    API -. outbound traffic .-> DLP[Vetta Shield<br/>Rust DLP proxy - experimental]
+    DLP --> REDIS[(Redis)]
+    DLP --> OCR[File masker sidecar]
+```
 
-### Backend (Python)
-- **FastAPI**: Orquestração assíncrona brutal em alta velocidade.
-- **MongoDB + Motor**: Banco de Dados NoSQL escalável com drivers não-bloqueantes.
-- **ChromaDB**: Banco Vetorial operando buscas semânticas instantâneas em contratos milionários.
+## Run it in one command
 
-### Frontend (TypeScript / React)
-- **React 18 + Vite**: SPA ultrarrápida.
-- **Framer Motion + Lucide**: Interfaces orgânicas e reativas.
-- **TailwindCSS**: Utilitários atômicos para estilização consistente e minimalista.
-
-### Hospedagem & Cloud (Vercel + Render)
-A infraestrutura está otimizada sob o conceito de *Continuous Delivery*:
-- **Rosto (Front):** Distribuído na rede CDN Global da Vercel.
-- **Músculo (Back + Bancos):** Conteinerizado nativamente na Render, com Provisionamento de Código via `render.yaml`.
-
----
-
-## 🖥️ Instalação (Deploy e Modo Desenvolvedor)
-
-### 1. Usando a Render (Nuvem em 1 Clique)
-Na raiz deste repositório encontra-se a automação IaaS (`render.yaml`).
-1. Crie uma conta na [Render](https://render.com).
-2. Vá em **Blueprints** -> **New Blueprint**.
-3. Selecione este repositório. O banco Vetorial, o Serviço Mongo e o Backend Python irão se organizar sozinhos na arquitetura correta e de portas blindadas.
-
-### 2. Rodando Localmente (Docker Compose)
-Se você quer contribuir localmente usando o ecossistema inteiro:
+Requirements: Docker with Docker Compose v2 and a Google Gemini API key.
 
 ```bash
-# 1. Renomeie o arquivo de senhas
-cp .env.example .env.production
-# (Preencha suas senhas e a GEMINI_API_KEY no arquivo)
-
-# 2. Inicialize tudo (Backend, Frontend, MongoDB, ChromaDB)
+cp .env.example .env    # then set GEMINI_API_KEY and the secrets
 docker compose up -d --build
 ```
-*O Backend ficará na porta `8000` e o painel em `5173`.*
+
+Or generate strong secrets automatically and use them directly:
+
+```bash
+python generate_secrets.py && docker compose --env-file .env.production up -d --build
+```
+
+| Service | URL |
+|---|---|
+| Web app | http://localhost:5173 |
+| API | http://localhost:8000 |
+| API docs (Swagger) | http://localhost:8000/docs |
+
+A `render.yaml` blueprint is included for deploying the backend on Render; environment variables are set in the Render dashboard, never in the repository.
+
+## Screenshots
+
+> 📌 **Screenshot placeholder:** chat with cited sources.
+>
+> 📌 **Screenshot placeholder:** dashboard / cases.
+>
+> 📌 **GIF placeholder:** uploading a PDF and asking a question about it.
+
+## Project structure
+
+```text
+project-maia/
+├── server/            # FastAPI: routers, services, models, core (ai, rag, legal, documents, rpa, security, signatures)
+│   ├── rust_core/     # Rust crates: DLP bindings, sign bridge, launcher, monitor
+│   └── tests/         # pytest + stress tests
+├── client/            # React 18 + Vite + Tailwind + React Query
+├── dlp-proxy/         # Vetta Shield (Rust) + OCR file-masker sidecar
+├── src-tauri/         # desktop wrapper
+├── docker-compose.yml # MongoDB, ChromaDB, backend, frontend, Redis, DLP proxy
+└── render.yaml        # Render blueprint
+```
+
+## Tech stack
+
+**Backend:** Python, FastAPI, Pydantic, Motor/MongoDB, ChromaDB, sentence-transformers, rank-bm25, Google Generative AI, PyMuPDF, python-docx, WeasyPrint, Playwright, cryptography (AES-GCM), PyJWT, bcrypt, Redis  
+**Frontend:** React 18, TypeScript, Vite, Tailwind CSS, React Query, Framer Motion, Recharts  
+**Systems:** Rust (hyper, tokio), Tauri, Docker Compose, GitHub Actions, Render
+
+## Status
+
+MVP. The AI core (grounded chat and documents) is the most mature part; RPA, the DLP proxy and the OCR sidecar are experimental.
+
+| Metric | Value |
+|---|---|
+| Firms / users | _to be filled in_ |
+| Documents indexed | _to be filled in_ |
+
+## License
+
+[MIT](LICENSE) © Samuel Miranda · built at [Vetta Hub](https://www.vettahub.com.br/)
 
 ---
 
-## 🔒 Postura de Dados (LGPD Compliance)
+## 🇧🇷 Resumo em português
 
-Desenvolvido rigorosamente sobre os preceitos da LGPD Brasileira (Lei 13.709/18). Todo pipeline de orquestração de texto foi fragmentado de maneira a não reter cópias permanentes expostas em memória Cache. Componentes modulares operam sob criptografia de At-Rest, permitindo implantações completas em formato Zero-Trust local.
-
----
-*“A advocacia do futuro não se julga pelo volume de petições empilhadas, mas pela inteligência estratégica capaz de controlá-las.”* — Vetta Hub Tecnologia
+**Maia (Projeto Themis)** é um MVP de plataforma jurídica com IA: chat que responde com base nos documentos do escritório e na base legal (RAG híbrido com busca semântica + BM25), gestão de casos, clientes e prazos, geração de peças em DOCX/PDF e criptografia de dados sensíveis. Backend em FastAPI, frontend em React, MongoDB e ChromaDB, tudo subindo com `docker compose up -d --build`. RPA no PJe e o proxy DLP em Rust ainda são experimentais.
